@@ -23,6 +23,8 @@ export const ERROR_STATUS = {
   feed_auth_failed: 422,
   feed_not_ics: 422,
   past_semester: 422,
+  moodle_link_invalid: 422,
+  moodle_attempt_expired: 422,
   rate_limited: 429,
   internal: 500,
   upstream_error: 502,

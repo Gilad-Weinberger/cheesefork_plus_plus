@@ -409,7 +409,7 @@ export type Database = {
           origin: string
           sap_number: string | null
           semester: string
-          staff: Json
+          staff: NonNullable<Json>
           updated_at: string
         }
         ComputedFields: never
@@ -424,7 +424,7 @@ export type Database = {
           origin?: string
           sap_number?: string | null
           semester: string
-          staff?: Json
+          staff?: NonNullable<Json>
           updated_at?: string
         }
         Update: {
@@ -438,7 +438,7 @@ export type Database = {
           origin?: string
           sap_number?: string | null
           semester?: string
-          staff?: Json
+          staff?: NonNullable<Json>
           updated_at?: string
         }
         Relationships: [
@@ -1628,6 +1628,10 @@ export type Database = {
         Args: { p_feed_id: string; p_items: Json }
         Returns: Json
       }
+      ingest_apply_moodle_status: {
+        Args: { p_feed_id: string; p_pending: string[]; p_submitted: string[] }
+        Returns: Json
+      }
       ingest_replace_calendar_events: {
         Args: { p_events: Json; p_feed_id: string }
         Returns: number
@@ -1656,7 +1660,13 @@ export type Database = {
         | "in_progress"
         | "final_touches"
         | "submitted"
-      feed_kind: "moodle" | "grpp" | "cheesefork" | "ics" | "extension"
+      feed_kind:
+        | "moodle"
+        | "grpp"
+        | "cheesefork"
+        | "ics"
+        | "extension"
+        | "moodle_ws"
       feed_status: "ok" | "degraded" | "broken" | "expired" | "disabled"
       insight_tag: "tip" | "pitfall" | "resource" | "clarification" | "errata"
       user_role: "user" | "verified" | "moderator" | "admin"
@@ -1795,7 +1805,14 @@ export const Constants = {
         "final_touches",
         "submitted",
       ],
-      feed_kind: ["moodle", "grpp", "cheesefork", "ics", "extension"],
+      feed_kind: [
+        "moodle",
+        "grpp",
+        "cheesefork",
+        "ics",
+        "extension",
+        "moodle_ws",
+      ],
       feed_status: ["ok", "degraded", "broken", "expired", "disabled"],
       insight_tag: ["tip", "pitfall", "resource", "clarification", "errata"],
       user_role: ["user", "verified", "moderator", "admin"],

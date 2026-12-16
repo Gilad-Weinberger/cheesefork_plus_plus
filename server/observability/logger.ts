@@ -13,6 +13,8 @@ const SAFE_KEYS = new Set(["requestId", "route", "status", "durationMs", "errorC
 const JWT_LIKE = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g;
 const SB_KEY_LIKE = /sb_(secret|publishable)_[A-Za-z0-9_-]+/g;
 const AUTHTOKEN_PARAM = /(authtoken|token|password|key)=([^&\s"]+)/gi;
+// Moodle session cookies and form keys, e.g. in pasted response headers.
+const MOODLE_SESSION = /(MoodleSession\w*|sesskey)=([^;&\s"]+)/gi;
 const EMAIL_LIKE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
 export function redactString(value: string): string {
@@ -20,6 +22,7 @@ export function redactString(value: string): string {
     .replace(JWT_LIKE, "[jwt]")
     .replace(SB_KEY_LIKE, "[key]")
     .replace(AUTHTOKEN_PARAM, "$1=[redacted]")
+    .replace(MOODLE_SESSION, "$1=[redacted]")
     .replace(EMAIL_LIKE, "[email]");
 }
 

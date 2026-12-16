@@ -11,6 +11,8 @@ import { FeedFetchError, fetchFeed, type FetchErrorClass } from "./fetcher";
 import type { FeedKind } from "./feed-url";
 import { IcsParseError, parseIcs } from "./ics";
 import { parseMoodleEvents } from "./moodle";
+import { parseWsSecret, pollSubmissions } from "./moodle-ws";
+import { statusIntervalMinutes } from "@/shared/domain/moodle-status";
 
 type FeedRow = Database["public"]["Tables"]["feeds"]["Row"];
 
@@ -156,6 +158,7 @@ async function markOk(feed: FeedRow, patch: Partial<FeedRow>, intervalMin: numbe
 export async function processFeed(feed: FeedRow, opts: { force?: boolean } = {}): Promise<FeedOutcome> {
   const db = adminDb();
   const log = logger.child({ feed: feed.id.slice(0, 8), kind: feed.kind });
+  if (feed.kind === "moodle_ws") return processStatusFeed(feed, log);
   try {
     let intervalMin = 60;
     if (feed.kind === "moodle") {
@@ -196,6 +199,37 @@ export async function processFeed(feed: FeedRow, opts: { force?: boolean } = {})
   } catch (e) {
     const errorClass: FetchErrorClass = e instanceof FeedFetchError ? e.errorClass : e instanceof IcsParseError ? "parse" : "upstream";
     log.warn("ingest.feed_failed", { errorClass, message: e instanceof Error ? e.message : String(e) });
+    await markFailure(feed, errorClass).catch(() => undefined);
+    return { feedId: feed.id, result: "failed", errorClass };
+  }
+}
+
+/**
+ * Submission status (Phase B): asks Moodle which of the student's activities are submitted
+ * and applies that to their own assignment states. Only the outcome is written; Moodle's
+ * answers stay in memory. Never throws: failures are recorded on the feed.
+ */
+async function processStatusFeed(feed: FeedRow, log: ReturnType<typeof logger.child>): Promise<FeedOutcome> {
+  const db = adminDb();
+  try {
+    const { data: secret, error: secretErr } = await db.rpc("read_feed_secret", { p_feed_id: feed.id });
+    if (secretErr || !secret) throw new FeedFetchError("auth", "secret missing");
+    const { wwwroot, token } = parseWsSecret(secret);
+    const window = await semesterWindow(feed.semester);
+    const to = new Date(window.to.getTime() + 30 * 86_400_000);
+    const poll = await pollSubmissions({ wwwroot, token, allowList: await allowList(), allowDevFixtures: isDev() }, { from: window.from, to });
+    let stats: Record<string, unknown> = { untrusted: poll.untrusted };
+    if (!poll.untrusted) {
+      const { data, error } = await db.rpc("ingest_apply_moodle_status", { p_feed_id: feed.id, p_submitted: poll.submitted, p_pending: poll.pending });
+      if (error) throw new Error(`ingest_apply_moodle_status: ${error.code} ${error.message}`);
+      stats = (data as Record<string, unknown>) ?? {};
+    }
+    await markOk(feed, {}, statusIntervalMinutes(poll.pendingDue, Math.floor(Date.now() / 1000)));
+    log.info("ingest.status_ok", stats);
+    return { feedId: feed.id, result: "ok", items: poll.submitted.length, stats };
+  } catch (e) {
+    const errorClass: FetchErrorClass = e instanceof FeedFetchError ? e.errorClass : "upstream";
+    log.warn("ingest.status_failed", { errorClass, message: e instanceof Error ? e.message : String(e) });
     await markFailure(feed, errorClass).catch(() => undefined);
     return { feedId: feed.id, result: "failed", errorClass };
   }

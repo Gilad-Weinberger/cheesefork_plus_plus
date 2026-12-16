@@ -4,7 +4,7 @@
  * Pure, so it is unit-tested.
  */
 
-export type FeedKind = "moodle" | "cheesefork" | "ics" | "grpp" | "extension";
+export type FeedKind = "moodle" | "cheesefork" | "ics" | "grpp" | "extension" | "moodle_ws";
 
 export type FeedUrlError =
   | "invalid_feed_url" // not a URL / not https / has credentials

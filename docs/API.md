@@ -541,6 +541,8 @@ Response `data`:
 | POST | `/api/v1/feeds` | Connect a feed (or replace the secret of the same kind + semester) and sync once |
 | POST | `/api/v1/feeds/{id}/refresh` | Sync now |
 | DELETE | `/api/v1/feeds/{id}` | Disconnect; destroys the stored secret |
+| POST | `/api/v1/moodle-status/start` | Submitted tracking: a one-time Moodle sign-in address; sets a signed 10-minute attempt cookie |
+| POST | `/api/v1/moodle-status/finish` | Submitted tracking: connect from the pasted sign-in link; keeps only the token (Vault) and sets up the Moodle calendar if missing |
 
 ### GET `/api/v1/feeds`
 
@@ -567,7 +569,8 @@ Response `data`:
           "grpp",
           "cheesefork",
           "ics",
-          "extension"
+          "extension",
+          "moodle_ws"
         ]
       },
       "semester": {
@@ -787,7 +790,8 @@ Response `data`:
             "grpp",
             "cheesefork",
             "ics",
-            "extension"
+            "extension",
+            "moodle_ws"
           ]
         },
         "semester": {
@@ -901,7 +905,8 @@ Response `data`:
         "grpp",
         "cheesefork",
         "ics",
-        "extension"
+        "extension",
+        "moodle_ws"
       ]
     },
     "semester": {
@@ -972,6 +977,186 @@ Response `data`:
 Disconnect; destroys the stored secret.
 
 Returns 204.
+
+### POST `/api/v1/moodle-status/start`
+
+Submitted tracking: a one-time Moodle sign-in address; sets a signed 10-minute attempt cookie.
+
+Rate limit 10 / 10 min.
+
+Body:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "semester": {
+      "type": "string",
+      "pattern": "^\\d{4}0[1-3]$"
+    }
+  },
+  "additionalProperties": false
+}
+```
+
+Response `data`:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "launchUrl": {
+      "type": "string",
+      "format": "uri"
+    },
+    "host": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "launchUrl",
+    "host"
+  ]
+}
+```
+
+### POST `/api/v1/moodle-status/finish`
+
+Submitted tracking: connect from the pasted sign-in link; keeps only the token (Vault) and sets up the Moodle calendar if missing.
+
+Errors: `moodle_attempt_expired`, `moodle_link_invalid`, `feed_auth_failed`, `feed_unreachable`. No Idempotency-Key (the body carries a secret). The attempt cookie is single use.
+
+Body:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "pasted": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 20000
+    }
+  },
+  "required": [
+    "pasted"
+  ],
+  "additionalProperties": false
+}
+```
+
+Response `data`:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "feed": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "moodle",
+            "grpp",
+            "cheesefork",
+            "ics",
+            "extension",
+            "moodle_ws"
+          ]
+        },
+        "semester": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mask": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "degraded",
+            "broken",
+            "expired",
+            "disabled"
+          ]
+        },
+        "lastOkAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lastPolledAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lastErrorClass": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "nextPollAt": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "semester",
+        "mask",
+        "host",
+        "status",
+        "lastOkAt",
+        "lastPolledAt",
+        "lastErrorClass",
+        "nextPollAt",
+        "createdAt"
+      ]
+    },
+    "calendarCreated": {
+      "type": "boolean"
+    },
+    "assignments": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "submitted": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    }
+  },
+  "required": [
+    "feed",
+    "calendarCreated",
+    "assignments",
+    "submitted"
+  ]
+}
+```
 
 ## Courses
 

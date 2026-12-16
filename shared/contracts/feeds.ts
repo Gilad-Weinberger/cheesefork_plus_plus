@@ -7,7 +7,7 @@ export type UserFeedKind = (typeof USER_FEED_KINDS)[number];
 
 export const FeedSchema = z.object({
   id: z.uuid(),
-  kind: z.enum(["moodle", "grpp", "cheesefork", "ics", "extension"]),
+  kind: z.enum(["moodle", "grpp", "cheesefork", "ics", "extension", "moodle_ws"]),
   semester: z.string().nullable(),
   mask: z.string(),
   host: z.string(),

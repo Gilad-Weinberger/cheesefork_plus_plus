@@ -1,15 +1,17 @@
 "use client";
-import { ArrowLeft, BookOpen, CalendarSync, Download, RefreshCw, Shield, Trash2, UserRound, type LucideIcon } from "lucide-react";
+import { ArrowLeft, BookOpen, CalendarSync, CircleCheck, Download, RefreshCw, Shield, Trash2, UserRound, type LucideIcon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { CourseListEditor, type DraftCourse } from "@/components/onboarding/CourseListEditor";
+import { MoodleStatusConnect, MoodleStatusDone } from "@/components/onboarding/MoodleStatusConnect";
 import { Button } from "@/components/ui/Button";
 import { Toaster } from "@/components/ui/Toaster";
 import { api, ApiError } from "@/lib/api-client/fetcher";
 import { useActiveSemester, useDeleteFeed, useEnrollments, useFeeds, useMe, usePatchMe, usePutEnrollments, useRefreshFeed } from "@/lib/api-client/queries";
 import { formatDateTime } from "@/lib/format";
 import { announce, toast, toastError } from "@/lib/stores/toast";
+import type { MoodleStatusFinish } from "@/shared/contracts/moodle-status";
 import { applyTheme } from "@/lib/theme";
 
 const ERROR_CLASSES: string[] = ["auth", "network", "upstream", "parse", "host_drift"];
@@ -17,6 +19,7 @@ const ERROR_CLASSES: string[] = ["auth", "network", "upstream", "parse", "host_d
 const SECTIONS = [
   { id: "account", icon: UserRound },
   { id: "feeds", icon: CalendarSync },
+  { id: "status", icon: CircleCheck },
   { id: "courses", icon: BookOpen },
   { id: "privacy", icon: Shield },
 ] as const satisfies ReadonlyArray<{ id: string; icon: LucideIcon }>;
@@ -47,6 +50,7 @@ export function SettingsView() {
         <h1 className="font-display text-display font-black">{t("title")}</h1>
         {active === "account" && <Account />}
         {active === "feeds" && <Feeds />}
+        {active === "status" && <SubmittedTracking />}
         {active === "courses" && <Courses />}
         {active === "privacy" && <Privacy />}
       </div>
@@ -159,15 +163,17 @@ function Feeds() {
   const del = useDeleteFeed();
   const refresh = useRefreshFeed();
   const [confirm, setConfirm] = useState<string | null>(null);
+  // Submitted tracking has its own section.
+  const calendars = (feeds.data ?? []).filter((f) => f.kind !== "moodle_ws");
   return (
     <Section id="feeds" title={t("feeds")}>
       {feeds.isPending ? (
         <div className="h-20 animate-pulse rounded-tile bg-paper" />
-      ) : (feeds.data ?? []).length === 0 ? (
+      ) : calendars.length === 0 ? (
         <p className="text-muted">{t("noFeeds")}</p>
       ) : (
         <ul className="grid gap-2">
-          {feeds.data!.map((f) => {
+          {calendars.map((f) => {
             const bad = f.status === "broken" || f.status === "expired";
             return (
               <li key={f.id} className="rounded-tile bg-paper p-4">
@@ -226,6 +232,87 @@ function Feeds() {
           {t("addCheesefork")}
         </Link>
       </div>
+    </Section>
+  );
+}
+
+/** Submitted tracking (Moodle web-service token): status, connect or reconnect, disconnect. */
+function SubmittedTracking() {
+  const t = useTranslations("settings.statusSection");
+  const ts = useTranslations("settings");
+  const locale = useLocale();
+  const semester = useActiveSemester();
+  const feeds = useFeeds();
+  const del = useDeleteFeed();
+  const [connecting, setConnecting] = useState(false);
+  const [done, setDone] = useState<MoodleStatusFinish | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const feed = feeds.data?.find((f) => f.kind === "moodle_ws" && f.semester === semester);
+  const bad = feed && (feed.status === "broken" || feed.status === "expired");
+  return (
+    <Section id="status" title={ts("status")}>
+      {feeds.isPending ? (
+        <div className="h-20 animate-pulse rounded-tile bg-paper" />
+      ) : (
+        <div className="grid gap-4">
+          {feed ? (
+            <div className="rounded-tile bg-paper p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">{t("on")}</span>
+                <span className={`rounded-pill px-2 py-0.5 text-meta font-semibold ${feed.status === "ok" ? "bg-(--status-final-bg) text-(--status-final-ink)" : "bg-overdue-tint text-overdue-ink"}`}>{ts(`feedStatus.${feed.status}`)}</span>
+                <span className="text-meta text-muted" dir="ltr">
+                  {feed.mask}
+                </span>
+              </div>
+              <p className="mt-1 text-meta text-muted">{feed.lastOkAt ? t("lastCheck", { when: formatDateTime(feed.lastOkAt, locale) }) : ts("neverSynced")}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {!connecting && (
+                  <button type="button" onClick={() => (setConnecting(true), setDone(null))} className={`rounded-pill px-4 py-1.5 text-meta font-semibold ${bad ? "bg-ink text-bg" : "bg-surface"}`}>
+                    {ts("reconnect")}
+                  </button>
+                )}
+                {confirm ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => del.mutate(feed.id, { onSuccess: () => (setConfirm(false), toast(t("disconnected"))) })}
+                      className="rounded-pill bg-overdue-tint px-4 py-1.5 text-meta font-semibold text-overdue-ink"
+                    >
+                      {ts("confirmDisconnect")}
+                    </button>
+                    <button type="button" onClick={() => setConfirm(false)} className="rounded-pill px-3 py-1.5 text-meta text-muted">
+                      {ts("cancel")}
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" onClick={() => setConfirm(true)} className="ms-auto flex items-center gap-1.5 rounded-pill px-3 py-1.5 text-meta font-semibold text-overdue-ink hover:bg-overdue-tint">
+                    <Trash2 className="size-4" aria-hidden /> {ts("disconnect")}
+                  </button>
+                )}
+              </div>
+              {confirm && <p className="mt-2 text-meta text-muted">{t("disconnectNote")}</p>}
+            </div>
+          ) : (
+            !connecting && (
+              <div className="grid gap-3">
+                <p className="text-muted">{t("off")}</p>
+                <Button className="w-fit" onClick={() => (setConnecting(true), setDone(null))}>
+                  {t("add")}
+                </Button>
+              </div>
+            )
+          )}
+          {done && <MoodleStatusDone result={done} />}
+          {connecting && (
+            <div className="rounded-tile bg-paper p-4">
+              <MoodleStatusConnect semester={semester ?? undefined} onDone={(r) => (setDone(r), setConnecting(false))} />
+              <button type="button" onClick={() => setConnecting(false)} className="mt-4 text-meta text-muted underline">
+                {ts("cancel")}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </Section>
   );
 }

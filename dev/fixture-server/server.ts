@@ -9,11 +9,13 @@
  *   /empty.ics           a valid, empty calendar
  *   /login-page.ics      an HTML login page (expired token)
  *   /status/500.ics      an upstream error
+ *   Moodle sign-in, web service and calendar export for submitted tracking: see moodle-ws.ts
  * Only the fixture server's own origin is allowed by the app, and only when APP_ENV=development.
  */
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
+import { handleMoodle } from "./moodle-ws";
 import { renderTemplate } from "./render";
 
 const PORT = Number(process.env.FIXTURES_PORT ?? 4010);
@@ -21,9 +23,13 @@ const DIR = path.resolve(process.cwd(), "tests/fixtures/ics");
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://localhost:${PORT}`);
-  const name = url.pathname.replace(/^\/+/, "");
+  const baseName = url.pathname.replace(/^\/+/, "");
   const log = (status: number) => console.log(new Date().toISOString(), req.method, url.pathname, status);
   try {
+    const moodle = await handleMoodle(req, res, url, `http://localhost:${PORT}`);
+    if (moodle !== false) return log(moodle);
+    let name = baseName;
+    if (url.pathname === "/calendar/export_execute.php") name = "moodle-noa.ics";
     const status = /^status\/(\d{3})\.ics$/.exec(name);
     if (status) {
       res.writeHead(Number(status[1]), { "content-type": "text/plain" }).end("fixture error");

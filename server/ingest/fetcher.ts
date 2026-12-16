@@ -215,3 +215,59 @@ export async function fetchFeed(start: URL, opts: FetchOptions): Promise<FetchRe
     clearTimeout(timer);
   }
 }
+
+/**
+ * POSTs to a Moodle web-service endpoint (`<wwwroot>/webservice/rest/server.php`) through the
+ * same SSRF-safe agent and host allow-list as feed fetches. The token travels in the form
+ * body, never in the URL. Redirects are refused (the endpoint never redirects; a redirect
+ * means a moved site), and the answer must be JSON.
+ */
+export async function postMoodleWs(
+  wwwroot: URL,
+  fields: ReadonlyArray<readonly [string, string]>,
+  opts: { allowList: Record<string, readonly string[]>; allowDevFixtures: boolean; timeoutMs?: number },
+): Promise<unknown> {
+  const url = new URL("/webservice/rest/server.php", wwwroot);
+  const fetchOpts: FetchOptions = { kind: "moodle_ws", allowList: opts.allowList, allowDevFixtures: opts.allowDevFixtures };
+  if (!hostOk(url, fetchOpts)) throw new FeedFetchError("auth", "host not allowed");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? FETCH_TIMEOUT_MS);
+  try {
+    const dispatcher = opts.allowDevFixtures && url.origin === DEV_FIXTURE_ORIGIN ? devAgent : safeAgent;
+    let res;
+    try {
+      res = await undiciFetch(url, {
+        method: "POST",
+        headers: { "user-agent": USER_AGENT, accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(fields.map(([k, v]) => [k, v])).toString(),
+        redirect: "manual",
+        signal: controller.signal,
+        dispatcher,
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? (e.cause instanceof Error ? e.cause.message : e.message) : String(e);
+      if (/EBLOCKED|blocked address/.test(msg)) throw new FeedFetchError("auth", "address not allowed");
+      throw new FeedFetchError("network", controller.signal.aborted ? "timeout" : "network error");
+    }
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel();
+      throw new FeedFetchError("host_drift", "web service redirected", res.status);
+    }
+    if (res.status === 401 || res.status === 403) {
+      await res.body?.cancel();
+      throw new FeedFetchError("auth", "access denied", res.status);
+    }
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new FeedFetchError("upstream", `upstream ${res.status}`, res.status);
+    }
+    const text = await readCapped(res.body as ReadableStream<Uint8Array> | null);
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      throw new FeedFetchError(looksLikeHtml(text) ? "auth" : "parse", "web service answered without JSON");
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}

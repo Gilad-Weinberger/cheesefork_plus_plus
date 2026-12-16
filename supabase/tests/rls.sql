@@ -86,6 +86,8 @@ select pg_temp.t('A cannot read app_config', 'select * from public.app_config', 
 select pg_temp.t('A cannot read rate_limits', 'select * from public.rate_limits', 'err:42501');
 select pg_temp.t('A cannot read a feed secret', $q$select public.read_feed_secret('dddddddd-0000-4000-8000-000000000004')$q$, 'err:42501');
 select pg_temp.t('A cannot create a feed via RPC', $q$select public.create_feed('aaaaaaaa-0000-4000-8000-000000000001', 'moodle', '202601', 's', 'm', 'h')$q$, 'err:42501');
+select pg_temp.t('A cannot store a Moodle token via RPC', $q$select public.create_feed('aaaaaaaa-0000-4000-8000-000000000001', 'moodle_ws', '202601', 's', 'm', 'h')$q$, 'err:42501');
+select pg_temp.t('A cannot apply Moodle status', $q$select public.ingest_apply_moodle_status('dddddddd-0000-4000-8000-000000000004', '{}', '{900101}')$q$, 'err:42501');
 select pg_temp.t('A cannot read Google secret pointer', 'select refresh_secret_id from public.google_integrations', 'err:42501');
 select pg_temp.v('A pulse hides counts below k=5', $q$select coalesce(public.assignment_pulse('cccccccc-0000-4000-8000-000000000003') ->> 'started', 'hidden')$q$, 'hidden');
 select pg_temp.v('A pulse reports k', $q$select public.assignment_pulse('cccccccc-0000-4000-8000-000000000003') ->> 'k'$q$, '5');

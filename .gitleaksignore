@@ -1,0 +1,5 @@
+# Known false positives (gitleaks fingerprints: commit:file:rule:line).
+# A fake Moodle token in a unit test, since rewritten so it no longer matches.
+8fe037111df84a7c1a73e25891134d3f96b7a840:tests/unit/moodle-ws.test.ts:generic-api-key:19
+# The same fake token in the follow-up commit (still too random-looking), since made all "cd".
+6b688706d08b25e087eb9183e8e20d0f63ef9f32:tests/unit/moodle-ws.test.ts:generic-api-key:20

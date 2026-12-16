@@ -306,7 +306,7 @@ async function writeState(
   session: Session,
   ref: Ref,
   current: StateRow | null,
-  patch: Partial<Pick<StateRow, "status" | "progress" | "notes" | "notes_version" | "manual_override">>,
+  patch: Partial<Pick<StateRow, "status" | "progress" | "notes" | "notes_version" | "manual_override" | "status_source">>,
 ): Promise<StateRow> {
   const db = session.db;
   if (!current) {
@@ -350,7 +350,14 @@ export async function patchState(session: Session, ref: Ref, patch: PatchState, 
     return { ...base, version: currentVersion, coupled: [], suggestions: [], estimateHours };
   }
   const result = applyCoupling(base, { status: patch.status, progress: patch.progress });
-  const row = await writeState(session, ref, current, { status: result.status, progress: result.progress, manual_override: true });
+  // Changing a state the Moodle poll set means "you got it wrong": the poll leaves it alone from now on.
+  const overridesAuto = current?.status_source === "auto_moodle" || current?.status_source === "manual_over_auto";
+  const row = await writeState(session, ref, current, {
+    status: result.status,
+    progress: result.progress,
+    manual_override: true,
+    ...(overridesAuto ? { status_source: "manual_over_auto" } : {}),
+  });
   return {
     status: row.status as Status,
     progress: row.progress,

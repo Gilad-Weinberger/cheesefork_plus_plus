@@ -63,6 +63,51 @@ Many students' feeds report the same assignment. Each feed's latest value is a r
 
 All intervals get ±20 % jitter.
 
+## Submitted tracking (`moodle_ws`, optional)
+
+The Moodle export (ICS) has deadlines but not whether the student submitted. Students who pick "Deadlines + what I've submitted" in onboarding (or later in Settings → Submitted tracking) give us a Moodle mobile web-service token, stored as a `moodle_ws` feed.
+
+**Connect** (`server/services/moodle-status.service.ts`, `POST /api/v1/moodle-status/{start,finish}`):
+
+1. `start` builds Moodle's mobile sign-in address (`/admin/tool/mobile/launch.php?service=moodle_mobile_app&passport=…&urlscheme=moodlemobile`) with a random passport. The passport, user id, Moodle origin and semester go into the `cfpp_mws` cookie: httpOnly, SameSite=Lax, path `/api/v1/moodle-status`, 10 minutes, HMAC-signed with a key derived from the server secret.
+2. The student signs in, lands on a blank page and pastes back the `moodlemobile://token=…` link, or all the copied response headers.
+3. `finish` clears the cookie first (single use), checks it, and parses the paste in memory (`parseLaunchLink`):
+   - the signature must equal `md5(wwwroot + passport)`;
+   - the private token is dropped;
+   - the token is checked with `core_webservice_get_site_info`.
+4. The token goes to Vault through `create_feed` (or `replace_feed_secret` on reconnect). The row has only a mask (`moodle26 · ••••abcd`).
+5. If the student has no `moodle` feed for the semester, one is created from `core_calendar_get_calendar_export_token`, so option B includes A.
+6. One `audit_log` row is written, without the token, and the first status poll runs.
+
+The finish route takes no Idempotency-Key, so its body and reply are never stored. Errors never echo the paste.
+
+**Poll** (`moodle-ws.ts`, the `moodle_ws` branch of `processFeed`). Only the allow-listed read-only functions in `READ_ONLY_FUNCTIONS` are called, by POST (the token never goes in a URL), through the fetcher's SSRF guards, to `allowed_hosts.moodle_ws` only.
+
+- An `assign` due event missing from `core_calendar_get_action_events_by_timesort` is submitted.
+- A `quiz` close event missing from it is submitted only with a finished attempt (`mod_quiz_get_user_attempts`).
+- If the action list is empty while 3 or more assignments lie ahead (a teacher's view), the poll is ignored.
+- `ingest_apply_moodle_status` (service role only) writes `assignment_states` with `status_source = 'auto_moodle'`:
+  - it never overrides a state the student changed after (`manual_over_auto`, set by `patchState`);
+  - it reverts only states it set itself;
+  - it writes no `assignment_versions`, because those are shared course-wide.
+- The poll runs every 10 minutes while something open is due within 24 h, otherwise every 30.
+- `invalidtoken` → `auth` → the feed goes `broken`, and Settings offers Reconnect.
+
+**Kept vs dropped.**
+
+| Kept | Dropped |
+|---|---|
+| the token (Vault) | the paste |
+| the mask | the private token |
+| the outcome (`assignment_states`) | Moodle's replies (name, email, events) |
+| connect/disconnect audit rows | the passport, once used |
+
+The logger also redacts `MoodleSession*` and `sesskey`.
+
+**Dev.** With `MOODLE_WS_FIXTURE=1` and `npm run fixtures`, the fixture server plays Moodle (`dev/fixture-server/moodle-ws.ts`):
+- the "blank page" shows the link as text;
+- 900101 and 900106 are submitted, quiz 900103 was attempted, and 900105 is pending.
+
 ## Local development
 
 No Docker here, so dev data lives in the shared Supabase project, tagged `@dev.cfpp.local`. Fixtures use **fake** course numbers (`99xxxx`, names prefixed `בדיקה:`) so they never touch real courses' shared assignments.

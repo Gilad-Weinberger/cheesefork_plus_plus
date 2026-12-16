@@ -130,6 +130,61 @@
         "alt4": "Export form: All events, Recent and upcoming, and the Get calendar URL button",
         "alt5": "An example export link",
         "urlExampleLabel": "It looks like this:"
+      },
+      "choice": {
+        "title": "How should we connect your Moodle?",
+        "sub": "You can change this later in Settings.",
+        "basic": {
+          "title": "Just my deadlines",
+          "time": "about 1 minute",
+          "body": "We'll show every homework and quiz with its due date, and keep them up to date. You mark what you've submitted yourself."
+        },
+        "full": {
+          "title": "Deadlines + what I've submitted",
+          "time": "about 3 minutes, one time",
+          "body": "Everything in the first option, and assignments you submit on Moodle get marked \"Submitted\" on their own.",
+          "needs": "You sign in to Moodle once and copy some text back. We'll walk you through every click.",
+          "note": "Good to know: this gives CheeseFork++ the same access the Moodle phone app has. We use it only to read your assignments, keep it encrypted, and you can disconnect it anytime in Settings."
+        }
+      },
+      "status": {
+        "title": "Track what you've submitted",
+        "sub": "A one-time setup, about 3 minutes. Use Chrome or Edge on a computer.",
+        "s1": "Click <b>Open Moodle sign-in</b>. It opens in a new tab. Sign in to Moodle as usual.",
+        "s2": "In that Moodle tab, press <b>F12</b> (on a Mac: <b>⌥⌘I</b>). A panel opens. At its top, click <b>Network</b>.",
+        "s3": "Come back here and click <b>Copy</b>. Then go back to the Moodle tab, click its <b>address bar</b> (where web addresses go), paste the link with <b>Ctrl+V</b> (Mac: <b>⌘V</b>) and press <b>Enter</b>.",
+        "placeholder": "Paste what you copied here…",
+        "connect": "Connect",
+        "connecting": "Connecting…",
+        "privacy": "We keep only an encrypted access key, used to read your assignments. Your password and the rest of what you paste are never stored.",
+        "mobile": "This step needs a computer. Open CheeseFork++ on a computer to finish it, or pick \"Just my deadlines\" for now.",
+        "changedMind": "Changed my mind, just deadlines",
+        "fallback": "Let's do it the simple way for now. You can add submitted tracking later in Settings.",
+        "fallbackCta": "Just my deadlines",
+        "doneTitle": "Submitted tracking is on ✓",
+        "doneCalendar": "We also connected your Moodle calendar: {count, plural, =0 {no assignments yet} one {# assignment} other {# assignments}}.",
+        "doneSubmitted": "{count, plural, =0 {Nothing is submitted yet this semester.} one {# assignment is already marked Submitted.} other {# assignments are already marked Submitted.}}",
+        "onShort": "Submitted tracking is on.",
+        "offShort": "Want assignments you submit on Moodle to be marked Submitted on their own?",
+        "add": "Add submitted tracking",
+        "errors": {
+          "linkInvalid": "We couldn't find the right line in what you pasted. We made you a new link: start again from step 1, and copy from the last \"launch\" line.",
+          "expired": "Your sign-in link expired or was already used. We made you a new link: start again from step 1.",
+          "auth": "Moodle didn't accept this sign-in. We made you a new link: start again from step 1."
+        },
+        "copy": "Copy",
+        "copied": "Copied",
+        "linkLabel": "Your sign-in link",
+        "s3tip": "Yes, the same link again. This time the panel is open, so it catches what we need. The page stays blank again, that's fine.",
+        "s4": "In the Network panel, type <code>launch</code> in the <b>Filter</b> box. <b>Right-click</b> the last line that appears → <b>Copy</b> → <b>Copy response headers</b>.",
+        "s4tip": "No \"Copy response headers\"? Click the line once, find <b>Response Headers</b> on the right, select all the text there and copy it (<b>Ctrl+C</b>).",
+        "s5": "Come back to this tab, paste everything into the box below (<b>Ctrl+V</b>), and click <b>Connect</b>. We keep only the one part we need.",
+        "s5tip": "No \"Copy response headers\"? Click the line once, find <b>Response Headers</b> on the right, select all the text there and copy it (<b>Ctrl+C</b>).",
+        "open": "Open Moodle sign-in",
+        "preparing": "Preparing your link…",
+        "newLink": "New link",
+        "s1tip": "The page will end up <b>blank or showing an error</b>. That's expected. Stay on that tab for the next step.",
+        "s2tip": "Tick <b>Preserve log</b> (a small checkbox near the top of the panel). If you don't see Network, click <b>»</b> to find it."
       }
     },
     "cheesefork": {
@@ -392,7 +447,8 @@
       "moodle": "Moodle",
       "cheesefork": "CheeseFork",
       "ics": "Calendar (ICS)",
-      "grpp": "GR++"
+      "grpp": "GR++",
+      "moodle_ws": "Moodle (submitted tracking)"
     },
     "feedStatus": {
       "ok": "Working",
@@ -434,7 +490,16 @@
     "deleteWord": "DELETE",
     "deleteConfirm": "To confirm, type {word}",
     "deleteFinal": "Delete forever",
-    "deleteFailed": "Couldn't delete the account."
+    "deleteFailed": "Couldn't delete the account.",
+    "status": "Submitted tracking",
+    "statusSection": {
+      "on": "On",
+      "off": "Off. Turn it on and assignments you submit on Moodle get marked Submitted on their own.",
+      "add": "Add submitted tracking",
+      "lastCheck": "Last checked {when}",
+      "disconnected": "Submitted tracking disconnected",
+      "disconnectNote": "This deletes our copy of the access key. Moodle may keep the key valid on its side until it expires, and changing your Technion password doesn't end it."
+    }
   },
   "legal": {
     "updated": "Last updated: {date}",
@@ -449,7 +514,11 @@
         },
         {
           "h": "What we never store",
-          "p": "Your Technion password. Cheesefork++ never asks for it and never signs in to Moodle as you; it only reads the export link you paste."
+          "p": "Your Technion password. Cheesefork++ never asks for it. With the export link alone it only reads your calendar."
+        },
+        {
+          "h": "Submitted tracking (optional)",
+          "p": "If you turn on \"Deadlines + what I've submitted\", you sign in to Moodle yourself and paste back one line. From it we keep only Moodle's access key, the same kind the Moodle phone app uses. It is stored encrypted in the secrets vault, never shown in full, never logged, and used only to read your assignments and whether you submitted them.\nNot stored: your password, the rest of what you pasted (including Moodle's session cookies), Moodle's second \"private\" key, and Moodle's answers (your name, email and event lists). These are used in memory and dropped. What we keep is the result: which assignments are marked Submitted.\nThe one-time sign-in code lives in a short, signed cookie for 10 minutes and is erased after one use. Connecting and disconnecting are recorded in an audit log without the key.\nSettings → Submitted tracking → Disconnect deletes our copy right away. Moodle doesn't let students revoke the key themselves, and changing your Technion password doesn't end it; it expires on Moodle's own schedule."
         },
         {
           "h": "Who can see what",

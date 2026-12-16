@@ -7,6 +7,7 @@ import { writeFileSync } from "node:fs";
 import { z } from "zod";
 import * as courses from "../shared/contracts/courses";
 import * as feeds from "../shared/contracts/feeds";
+import * as moodleStatus from "../shared/contracts/moodle-status";
 import * as me from "../shared/contracts/me";
 import * as p from "../shared/contracts/planning";
 import * as semesters from "../shared/contracts/semesters";
@@ -43,6 +44,8 @@ const ROUTES: Record<string, Route[]> = {
     { method: "POST", path: "/api/v1/feeds", summary: "Connect a feed (or replace the secret of the same kind + semester) and sync once", body: feeds.FeedBody, response: feeds.CreatedFeedSchema, notes: "Idempotency-Key supported. At most 12 feeds." },
     { method: "POST", path: "/api/v1/feeds/{id}/refresh", summary: "Sync now", response: feeds.FeedSchema },
     { method: "DELETE", path: "/api/v1/feeds/{id}", summary: "Disconnect; destroys the stored secret", notes: "Returns 204." },
+    { method: "POST", path: "/api/v1/moodle-status/start", summary: "Submitted tracking: a one-time Moodle sign-in address; sets a signed 10-minute attempt cookie", body: moodleStatus.MoodleStatusStartBody, response: moodleStatus.MoodleStatusStartSchema, notes: "Rate limit 10 / 10 min." },
+    { method: "POST", path: "/api/v1/moodle-status/finish", summary: "Submitted tracking: connect from the pasted sign-in link; keeps only the token (Vault) and sets up the Moodle calendar if missing", body: moodleStatus.MoodleStatusFinishBody, response: moodleStatus.MoodleStatusFinishSchema, notes: "Errors: `moodle_attempt_expired`, `moodle_link_invalid`, `feed_auth_failed`, `feed_unreachable`. No Idempotency-Key (the body carries a secret). The attempt cookie is single use." },
   ],
   Courses: [
     { method: "GET", path: "/api/v1/courses", summary: "Catalog search (number prefix or name)", query: courses.CourseSearchQuery, response: z.array(courses.CourseSchema) },

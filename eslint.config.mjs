@@ -63,6 +63,7 @@ const eslintConfig = defineConfig([
       "server/http/idempotency.ts",
       "server/auth/dev-login.ts",
       "server/services/account.service.ts",
+      "server/services/moodle-status.service.ts", // stores the token in Vault (create_feed / replace_feed_secret)
       "server/services/admin*.service.ts",
       "server/services/config.service.ts",
     ],

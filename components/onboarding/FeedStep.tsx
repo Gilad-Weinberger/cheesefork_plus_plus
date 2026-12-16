@@ -7,7 +7,10 @@ import { Button } from "@/components/ui/Button";
 import { ApiError } from "@/lib/api-client/fetcher";
 import { previewFeed, useActiveSemester, useCreateFeed, useFeeds, useSemesters } from "@/lib/api-client/queries";
 import type { FeedPreview, UserFeedKind } from "@/shared/contracts/feeds";
+import type { MoodleStatusFinish } from "@/shared/contracts/moodle-status";
 import { MOODLE_GUIDE } from "./feed-guides";
+import { MoodleChoice } from "./MoodleChoice";
+import { MoodleStatusConnect, MoodleStatusDone } from "./MoodleStatusConnect";
 import { OnboardingFrame } from "./OnboardingFrame";
 import { ScreenshotGuide, type GuideStep } from "./ScreenshotGuide";
 import { nextStep, type OnboardingStepId } from "./steps";
@@ -52,11 +55,15 @@ export function FeedStep({ kind, step }: { kind: Extract<UserFeedKind, "moodle" 
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [replace, setReplace] = useState(false);
+  // Moodle only: "choose" the way, the plain "calendar" link, or "status" (deadlines + submitted).
+  const [mode, setMode] = useState<"choose" | "calendar" | "status">("choose");
+  const [statusDone, setStatusDone] = useState<MoodleStatusFinish | null>(null);
 
   const moodleHost = sems.data?.semesters.find((s) => s.code === semester)?.moodleHost ?? null;
   const hint = feedHint(kind, url, moodleHost);
   const blocking = hint !== null && hint !== "otherYear";
   const existing = feeds.data?.find((f) => f.kind === kind && f.semester === semester);
+  const statusFeed = feeds.data?.find((f) => f.kind === "moodle_ws" && f.semester === semester);
   const next = () => router.push(`/app/onboarding/${nextStep(step)}`);
 
   const errorText = (e: unknown) => {
@@ -92,6 +99,39 @@ export function FeedStep({ kind, step }: { kind: Extract<UserFeedKind, "moodle" 
   };
 
   const showForm = !existing || replace;
+
+  if (kind === "moodle" && !feeds.isPending && (mode === "status" || (mode === "choose" && !existing && !replace))) {
+    const ms = (k: "title" | "sub") => (mode === "status" ? tf(`status.${k}`) : tf(`choice.${k}`));
+    return (
+      <OnboardingFrame
+        step={step}
+        title={ms("title")}
+        subtitle={ms("sub")}
+        footer={
+          statusDone ? (
+            <Button onClick={next}>{t("continue")}</Button>
+          ) : (
+            <Button variant="ghost" onClick={skip}>
+              {t("skipForNow")}
+            </Button>
+          )
+        }
+      >
+        {mode === "choose" ? (
+          <MoodleChoice onBasic={() => setMode("calendar")} onFull={() => setMode("status")} />
+        ) : statusDone ? (
+          <MoodleStatusDone result={statusDone} />
+        ) : (
+          <>
+            <MoodleStatusConnect semester={semester ?? undefined} onDone={setStatusDone} onFallback={() => setMode("calendar")} />
+            <button type="button" onClick={() => setMode("calendar")} className="mt-4 text-meta text-muted underline">
+              {tf("status.changedMind")}
+            </button>
+          </>
+        )}
+      </OnboardingFrame>
+    );
+  }
 
   const b = (chunks: React.ReactNode) => <strong className="font-semibold">{chunks}</strong>;
   const guideSteps: GuideStep[] =
@@ -155,6 +195,17 @@ export function FeedStep({ kind, step }: { kind: Extract<UserFeedKind, "moodle" 
           <Button variant="ghost" onClick={() => setReplace(true)}>
             {t("replaceLink")}
           </Button>
+        </div>
+      )}
+      {kind === "moodle" && existing && !replace && (
+        <div className="mt-2 flex items-center gap-3 rounded-tile bg-paper p-4">
+          <CheckCircle2 className={`size-5 ${statusFeed ? "text-pickle" : "text-muted"}`} aria-hidden />
+          <p className="flex-1 text-meta">{statusFeed ? tf("status.onShort") : tf("status.offShort")}</p>
+          {!statusFeed && (
+            <Button variant="ghost" onClick={() => setMode("status")}>
+              {tf("status.add")}
+            </Button>
+          )}
         </div>
       )}
 

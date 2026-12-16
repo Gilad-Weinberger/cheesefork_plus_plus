@@ -4,6 +4,7 @@ import { z } from "zod";
 import { CourseSchema, EnrollmentSchema, type Course, type Enrollment, type PutEnrollments } from "@/shared/contracts/courses";
 import { CreatedFeedSchema, FeedPreviewSchema, FeedSchema, type CreatedFeed, type Feed, type FeedInput, type FeedPreview } from "@/shared/contracts/feeds";
 import { MeSchema, type Me, type PatchMe } from "@/shared/contracts/me";
+import { MoodleStatusFinishSchema, MoodleStatusStartSchema, type MoodleStatusFinish, type MoodleStatusStart } from "@/shared/contracts/moodle-status";
 import {
   CalendarResponse,
   ItemDetailSchema,
@@ -247,6 +248,26 @@ export function useDeleteFeed() {
     mutationFn: (id: string) => api<void>(`/api/v1/feeds/${id}`, null, { method: "DELETE" }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: qk.feeds });
+      invalidatePlanning(qc);
+    },
+  });
+}
+
+/** Submitted tracking, step 1: a one-time Moodle sign-in address (the attempt lives in an httpOnly cookie). */
+export function useStartMoodleStatus() {
+  return useMutation({
+    mutationFn: (semester: string | undefined) => api<MoodleStatusStart>("/api/v1/moodle-status/start", MoodleStatusStartSchema, { method: "POST", body: semester ? { semester } : {} }),
+  });
+}
+
+/** Submitted tracking, step 2: send the pasted link. No idempotency key: the body carries a secret. */
+export function useFinishMoodleStatus() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (pasted: string) => api<MoodleStatusFinish>("/api/v1/moodle-status/finish", MoodleStatusFinishSchema, { method: "POST", body: { pasted } }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: qk.feeds });
+      void qc.invalidateQueries({ queryKey: ["enrollments"] });
       invalidatePlanning(qc);
     },
   });
