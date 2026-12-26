@@ -78,6 +78,7 @@ const text: LegalText = {
         },
         { p: "Links and keys are stored in an encrypted vault and shown only partly hidden. Disconnecting deletes our copy right away." },
         { note: "**The Moodle access key** acts as you on Moodle. We use it to read, and to submit homework only when you choose files and press “Yes, submit”. Moodle doesn't let students cancel the key themselves, and changing your Technion password doesn't cancel it. More in the [terms](/terms#moodle).", tone: "warn" },
+        { p: "**Reconnecting only the Moodle calendar.** With the Chrome extension, you sign in to Moodle and we get an access key for a moment. We use it once, to ask Moodle for a new calendar link, and don't keep it." },
         { p: "**Files on Moodle.** Homework you submit from here, and course files you open here, only pass through our server on their way. We don't keep the files, and we don't look at them. So that an assignment shows its course files at once, each sync saves a list of them for you: name, size and address on Moodle. If you pick a different file, we remember which one, as a number." },
       ],
     },

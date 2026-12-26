@@ -6,7 +6,13 @@ import { FeedSchema } from "./feeds";
  * Submitted tracking (Phase B). The student signs in to Moodle's mobile sign-in page and
  * pastes back the link it ends on. Only the web-service token inside it is kept (in Vault).
  */
-export const MoodleStatusStartBody = z.object({ semester: z.string().regex(SEMESTER_CODE_RE).optional() }).strict();
+export const MoodleStatusStartBody = z
+  .object({
+    semester: z.string().regex(SEMESTER_CODE_RE).optional(),
+    /** Only a new calendar link (deadlines): the access key is used for that once and never stored. */
+    calendarOnly: z.boolean().optional(),
+  })
+  .strict();
 
 export const MoodleStatusStartSchema = z.object({
   /** Moodle's mobile sign-in page for this attempt. */
@@ -23,6 +29,7 @@ export const MoodleStatusFinishBody = z
   .strict();
 
 export const MoodleStatusFinishSchema = z.object({
+  /** The connection made: submitted tracking, or the calendar when only that was asked for. */
   feed: FeedSchema,
   /** True when this connection also set up the student's Moodle calendar (deadlines). */
   calendarCreated: z.boolean(),

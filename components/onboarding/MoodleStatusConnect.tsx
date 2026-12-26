@@ -52,7 +52,7 @@ export function MoodleStatusConnect({
     setError(null);
     setCopied(false);
     try {
-      setLaunchUrl((await start.mutateAsync(semester)).launchUrl);
+      setLaunchUrl((await start.mutateAsync({ semester })).launchUrl);
     } catch (e) {
       setError(errorText(e));
     }

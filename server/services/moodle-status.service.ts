@@ -22,6 +22,7 @@ import { resolveSemester } from "./semester-scope";
  * - the pasted text is parsed in memory and never stored, logged or echoed
  * - only the web-service token is kept, locked (docs/adr/0008) and then in Vault (create_feed / replace_feed_secret)
  * - the private token and every Moodle answer are dropped
+ * - a calendar-only sign-in makes a new calendar link and drops the token too
  */
 
 export const ATTEMPT_COOKIE = "bk_mws";
@@ -34,6 +35,7 @@ interface Attempt {
   w: string; // wwwroot
   s: string; // semester
   e: number; // expiry (unix seconds)
+  c?: true; // calendar only: the token is never saved
 }
 
 function hmacKey(): Buffer {
@@ -87,14 +89,14 @@ function assertCanLock(): void {
   throw new AppError("maintenance", "Submitted tracking isn't configured");
 }
 
-export async function startMoodleStatus(session: Session, explicitSemester: string | undefined, setCookie: (c: string) => void): Promise<MoodleStatusStart> {
-  assertCanLock();
+export async function startMoodleStatus(session: Session, explicitSemester: string | undefined, setCookie: (c: string) => void, calendarOnly = false): Promise<MoodleStatusStart> {
+  if (!calendarOnly) assertCanLock();
   const semester = await resolveSemester(session, explicitSemester);
   if (!semester) throw new AppError("validation_failed", "No semester");
   const wwwroot = await moodleRoot(session, semester);
   const passport = randomBytes(16).toString("hex");
   const exp = Math.floor(Date.now() / 1000) + ATTEMPT_TTL_S;
-  setCookie(serializeCookie(ATTEMPT_COOKIE, sealAttempt({ u: session.userId, p: passport, w: wwwroot, s: semester, e: exp }), { maxAge: ATTEMPT_TTL_S, path: ATTEMPT_PATH }));
+  setCookie(serializeCookie(ATTEMPT_COOKIE, sealAttempt({ u: session.userId, p: passport, w: wwwroot, s: semester, e: exp, ...(calendarOnly ? { c: true } : {}) }), { maxAge: ATTEMPT_TTL_S, path: ATTEMPT_PATH }));
   const launch = new URL("/admin/tool/mobile/launch.php", wwwroot);
   launch.searchParams.set("service", "moodle_mobile_app");
   launch.searchParams.set("passport", passport);
@@ -110,9 +112,9 @@ async function audit(userId: string, action: string, feedId: string, mask: strin
 export async function finishMoodleStatus(session: Session, pasted: string, cookieHeader: string | null, setCookie: (c: string) => void): Promise<MoodleStatusFinish> {
   // Single use: the attempt cookie is cleared whatever happens next.
   setCookie(serializeCookie(ATTEMPT_COOKIE, "", { maxAge: 0, path: ATTEMPT_PATH }));
-  assertCanLock();
   const attempt = openAttempt(parseCookies(cookieHeader).get(ATTEMPT_COOKIE), session.userId);
   if (!attempt) throw new AppError("moodle_attempt_expired", "This sign-in attempt expired. Start again.");
+  if (!attempt.c) assertCanLock();
 
   let token: string;
   try {
@@ -127,11 +129,19 @@ export async function finishMoodleStatus(session: Session, pasted: string, cooki
   const allowList = await getConfig<Record<string, string[]>>("allowed_hosts", {});
   const ctx: WsContext = { wwwroot, token, allowList, allowDevFixtures: isDev() };
   let userid: number;
+  let calendarUrl = "";
   try {
     ({ userid } = await siteInfo(ctx));
+    if (attempt.c) calendarUrl = await calendarExportUrl(ctx, userid);
   } catch (e) {
     if (e instanceof FeedFetchError && e.errorClass === "auth") throw new AppError("feed_auth_failed", "Moodle didn't accept this sign-in. Try again.");
     throw new AppError("feed_unreachable", "We couldn't reach Moodle. Try again in a minute.");
+  }
+
+  if (attempt.c) {
+    // Replaces the semester's old link (createFeed). The token ends here: nothing about it is saved.
+    const { feed, firstSync } = await createFeed(session.userId, { kind: "moodle", url: calendarUrl, semester: attempt.s });
+    return { feed, calendarCreated: true, assignments: firstSync.items ?? 0, submitted: 0 };
   }
 
   const db = adminDb();

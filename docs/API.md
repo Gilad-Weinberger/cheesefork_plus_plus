@@ -1333,7 +1333,7 @@ Returns 204.
 
 Submitted tracking: a one-time Moodle sign-in address; sets a signed 10-minute attempt cookie.
 
-Rate limit 10 / 10 min.
+`calendarOnly: true` only makes a new Moodle calendar link: the token is used for that once and never stored. Rate limit 10 / 10 min.
 
 Body:
 
@@ -1345,6 +1345,9 @@ Body:
     "semester": {
       "type": "string",
       "pattern": "^\\d{4}0[1-3]$"
+    },
+    "calendarOnly": {
+      "type": "boolean"
     }
   },
   "additionalProperties": false

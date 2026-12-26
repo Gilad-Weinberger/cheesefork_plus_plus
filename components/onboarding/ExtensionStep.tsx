@@ -3,15 +3,17 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AppWindow, CornerDownLeft, Loader2, LogIn, Play, Puzzle, RotateCcw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { cheeseforkProblem, useCheeseforkConnect } from "@/components/connect/use-cheesefork-connect";
 import { ConnectNotice } from "@/components/connect/ConnectNotice";
+import { GrppAutoConnect } from "@/components/connect/GrppAutoConnect";
 import { GrppPath } from "@/components/connect/GrppPath";
 import { GradescopeCoursePicker } from "@/components/connect/GradescopeCoursePicker";
 import { gradescopeError, useGradescopeConnect } from "@/components/connect/use-gradescope-connect";
+import { useStartOnce } from "@/components/connect/use-start-once";
 import { Button } from "@/components/ui/Button";
-import { qk, useActiveSemester, useCreateFeed, useFeeds, useMe, usePatchMe } from "@/lib/api-client/queries";
-import { EXTENSION_STORE_URL, ExtensionError, captureGrppLink } from "@/lib/extension/bridge";
+import { qk, useActiveSemester, useFeeds, useMe, usePatchMe } from "@/lib/api-client/queries";
+import { EXTENSION_STORE_URL } from "@/lib/extension/bridge";
 import { useExtension } from "@/lib/extension/use-extension";
 import { useWebworkSwitch } from "@/lib/extension/use-webwork-switch";
 import { syncWebwork, type WebworkSyncResult } from "@/lib/extension/webwork-sync";
@@ -25,20 +27,6 @@ import { useOnboardingFlow } from "./use-path";
 
 type Attempt = "idle" | "failed";
 type WebworkState = WebworkSyncResult | "running" | null;
-
-/** Runs `fn` once when `when` becomes true (safe under React's development double mount). */
-function useStartOnce(when: boolean, fn: () => void) {
-  const started = useRef(false);
-  useEffect(() => {
-    if (!when || started.current) return;
-    const t = setTimeout(() => {
-      started.current = true;
-      fn();
-    }, 0);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [when]);
-}
 
 /**
  * The "with the extension" path, one thing at a time: get the extension → what will happen, and
@@ -462,86 +450,4 @@ function WebworkStatus({ state }: { state: WebworkState }) {
   if (state.status === "none") return <>{t("none")}</>;
   if (state.status === "no-moodle") return <>{t("noMoodle")}</>;
   return <>{state.status === "timeout" ? t("timeout") : t("failed")}</>;
-}
-
-/** GR++ through the extension: GR++ opens by itself; the student signs in and opens Settings → Auto-update. */
-function GrppAutoConnect({ semester, onFailed, onSkip }: { semester: string | null; onFailed: () => void; onSkip: () => void }) {
-  const t = useTranslations("onboarding.extension.grpp");
-  const tg = useTranslations("onboarding.grpp");
-  const to = useTranslations("onboarding");
-  const create = useCreateFeed();
-  const [phase, setPhase] = useState<"idle" | "waiting" | "connecting">("idle");
-  const [error, setError] = useState<string | null>(null);
-  const abort = useRef<AbortController | null>(null);
-  useEffect(() => () => abort.current?.abort(), []);
-
-  const fail = (message: string) => {
-    setError(message);
-    setPhase("idle");
-    onFailed();
-  };
-
-  const run = async () => {
-    if (!semester) return;
-    abort.current?.abort();
-    const ctrl = new AbortController();
-    abort.current = ctrl;
-    setError(null);
-    setPhase("waiting");
-    try {
-      const out = await captureGrppLink(ctrl.signal);
-      if (out.kind !== "link") return fail(out.kind === "timeout" ? tg("errors.timeout") : tg("errors.closed"));
-      setPhase("connecting");
-      const res = await create.mutateAsync({ kind: "grpp", url: out.link, semester });
-      if (res.firstSync.result === "failed") return fail(tg("errors.auth"));
-      setPhase("idle");
-    } catch (e) {
-      if (ctrl.signal.aborted) return;
-      fail(e instanceof ExtensionError && e.code === "bad_request" ? tg("errors.oldExtension") : tg("errors.auth"));
-    }
-  };
-  useStartOnce(true, () => void run());
-
-  return (
-    <div className="grid gap-2">
-      <GrppPath />
-      <div className="flex flex-wrap items-center gap-3">
-        {phase === "idle" ? (
-          <>
-            <Button variant="ghost" onClick={run}>
-              <RotateCcw className="size-4" aria-hidden />
-              {t("retry")}
-            </Button>
-            <button type="button" onClick={onSkip} className="text-meta text-muted underline">
-              {to("skipForNow")}
-            </button>
-          </>
-        ) : (
-          <>
-            <span className="inline-flex h-10 items-center gap-2 font-semibold" role="status">
-              <Loader2 className="size-4 animate-spin" aria-hidden />
-              {phase === "waiting" ? tg("autoWaiting") : t("connecting")}
-            </span>
-            {phase === "waiting" && (
-              <button
-                type="button"
-                className="text-meta text-muted underline"
-                onClick={() => {
-                  abort.current?.abort();
-                  fail(tg("errors.closed"));
-                }}
-              >
-                {tg("cancel")}
-              </button>
-            )}
-          </>
-        )}
-      </div>
-      {error && (
-        <p role="alert" className="rounded-tile bg-overdue-tint p-3 text-meta text-overdue-ink">
-          {error}
-        </p>
-      )}
-    </div>
-  );
 }

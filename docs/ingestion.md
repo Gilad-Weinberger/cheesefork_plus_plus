@@ -27,7 +27,7 @@ cron (/api/cron/ingest, Bearer CRON_SECRET)
 - Moodle URLs are rewritten to `preset_what=all&preset_time=recentupcoming`, whatever the student picked on Moodle's export form.
 - The undici `connect.lookup` rejects private, loopback, link-local and other reserved addresses at connect time, so DNS rebinding can't slip past a pre-check.
 - Redirects are followed by hand (max 3) and re-checked against the allow-list. A Moodle redirect to another `moodle2x` host is recorded as `host_drift`.
-- 10 s timeout, 2 MB cap, `If-None-Match` / `If-Modified-Since`.
+- 10 s timeout, of which 4 s to connect. A connection that never opened is tried once more; a request that may have been sent never is. 2 MB cap, `If-None-Match` / `If-Modified-Since`.
 - An HTML body (Moodle's login page) or 401/403/404/410 counts as an **auth** failure: the export link was reset.
 - Feed URLs are stored only in Vault. The API returns a masked form, e.g. `moodle26 · user 12345 · ••••a91f`.
 
@@ -58,11 +58,14 @@ Many students' feeds report the same assignment. Each feed's latest value is a r
 | Otherwise | 60 min |
 | Every course already refreshed by another healthy feed within its interval | 6 h (coverage skip) |
 | CheeseFork / generic ICS (schedules rarely change) | 6 h |
-| Network / 5xx error | 2, 4, 8 … min, capped at 120; `degraded` after 3 |
+| Site can't be reached (`network`) | 2, 4, 8, then 15 min; `degraded` after 3 |
+| 5xx error (`upstream`) | 2, 4, 8 … min, capped at 120; `degraded` after 3 |
 | Parse error or host drift | 60 min, `degraded` |
 | Auth error | 30 min; `broken` after 3 in a row (the user must reconnect) |
 
-All intervals get ±20 % jitter.
+Successful polls get ±20 % jitter.
+
+**When Technion can't be reached.** In 2026-12 every failure of a real connection was `network`: Moodle and grades.cs together, for hours, while another instance of our server reached them at the same moment. The likely cause is that some of Vercel's changing outgoing addresses are blocked. The links and keys stay good, so `feedProblem` (`shared/domain/plugins.ts`) calls this `waiting`: no alarm in the sidebar and no push to reconnect, until a day passes without a sync. Sync log lines carry `instance` and `region`, and the reason says "could not connect" or "timeout waiting for the answer", to check this.
 
 ## Submitted tracking (`moodle_ws`, optional)
 
@@ -79,6 +82,8 @@ The Moodle export (ICS) has deadlines but not whether the student submitted. Stu
 4. The token is locked with our own secret (`key-lock.ts`, docs/adr/0008) and goes to Vault through `create_feed` (or `replace_feed_secret` on reconnect). Without `MOODLE_KEY_SECRET`, `start` and `finish` answer `maintenance`. The row has only a mask (`moodle26 · ••••abcd`).
 5. If the student has no `moodle` feed for the semester, one is created from `core_calendar_get_calendar_export_token`, so option B includes A.
 6. One `audit_log` row is written, without the token, and the first status poll runs.
+
+**Calendar only.** Reconnecting just the deadlines with the extension uses the same sign-in with `calendarOnly` (kept in the signed cookie). `finish` then asks Moodle for a new export link, replaces the `moodle` feed's link, and drops the token without storing it: a student who didn't choose submitted tracking doesn't get it.
 
 The finish route takes no Idempotency-Key, so its body and reply are never stored. Errors never echo the paste.
 

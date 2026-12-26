@@ -25,6 +25,8 @@ export function MoodleAutoConnect({
   autoStart = false,
   manual = true,
   compact = false,
+  calendarOnly = false,
+  onManual,
 }: {
   semester: string | undefined;
   onDone: (result: MoodleStatusFinish) => void;
@@ -37,6 +39,10 @@ export function MoodleAutoConnect({
   manual?: boolean;
   /** Inside a task row: the row already says what happens, so no intro paragraph. */
   compact?: boolean;
+  /** Only a new calendar link: the server uses the sign-in once and keeps no access key. */
+  calendarOnly?: boolean;
+  /** What "connect by hand" opens instead of the submitted-tracking guide. */
+  onManual?: () => void;
 }) {
   const t = useTranslations("onboarding.moodle.auto");
   const to = useTranslations("onboarding");
@@ -64,7 +70,7 @@ export function MoodleAutoConnect({
     setError(null);
     setPhase("signing-in");
     try {
-      const { launchUrl } = await start.mutateAsync(semester);
+      const { launchUrl } = await start.mutateAsync({ semester, calendarOnly });
       const outcome = await captureMoodleToken(launchUrl, ctrl.signal);
       if (outcome.kind !== "link") {
         setError(outcome.kind === "timeout" ? t("errors.timeout") : t("errors.closed"));
@@ -95,6 +101,8 @@ export function MoodleAutoConnect({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoStart]);
 
+  const byHand = () => (onManual ? onManual() : setPhase("manual"));
+
   if (phase === "manual") return <MoodleStatusConnect semester={semester} onDone={onDone} onFallback={onFallback} />;
 
   return (
@@ -123,24 +131,32 @@ export function MoodleAutoConnect({
             )}
           </>
         ) : (
-          <Button onClick={run}>
-            <ExternalLink className="size-4" aria-hidden />
-            {phase === "error" ? t("retry") : t("start")}
-          </Button>
+          <>
+            <Button onClick={run}>
+              <ExternalLink className="size-4" aria-hidden />
+              {phase === "error" ? t("retry") : t("start")}
+            </Button>
+            {/* It started by itself and was cancelled: the other way stays in reach. */}
+            {autoStart && manual && phase === "idle" && (
+              <button type="button" onClick={byHand} className="text-meta text-muted underline">
+                {t("manual")}
+              </button>
+            )}
+          </>
         )}
       </div>
       {phase === "signing-in" && <p className="text-meta text-muted">{t("waitingTip")}</p>}
 
       <p className="flex items-start gap-2 text-meta text-muted">
         <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
-        {t("privacy")}
+        {t(calendarOnly ? "privacyCalendar" : "privacy")}
       </p>
 
       {error && (
         <div role="alert" className="grid gap-2 rounded-tile bg-overdue-tint p-3 text-overdue-ink">
           <p>{error}</p>
           {manual && (
-            <button type="button" onClick={() => setPhase("manual")} className="justify-self-start text-meta underline">
+            <button type="button" onClick={byHand} className="justify-self-start text-meta underline">
               {t("manual")}
             </button>
           )}

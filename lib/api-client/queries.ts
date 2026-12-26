@@ -310,7 +310,8 @@ export function useOauthDecision() {
 /** Submitted tracking, step 1: a one-time Moodle sign-in address (the attempt lives in an httpOnly cookie). */
 export function useStartMoodleStatus() {
   return useMutation({
-    mutationFn: (semester: string | undefined) => api<MoodleStatusStart>("/api/v1/moodle-status/start", MoodleStatusStartSchema, { method: "POST", body: semester ? { semester } : {} }),
+    mutationFn: ({ semester, calendarOnly }: { semester: string | undefined; calendarOnly?: boolean }) =>
+      api<MoodleStatusStart>("/api/v1/moodle-status/start", MoodleStatusStartSchema, { method: "POST", body: { ...(semester ? { semester } : {}), ...(calendarOnly ? { calendarOnly } : {}) } }),
   });
 }
 

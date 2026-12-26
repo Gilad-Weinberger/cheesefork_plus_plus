@@ -19,7 +19,7 @@ import { GRADESCOPE_ENABLED } from "@/shared/gradescope-switch";
 import { DisconnectButton, FeedRow } from "./FeedRow";
 import { GradescopeCourses } from "./GradescopeConnect";
 import { GradescopeJoining } from "./GradescopeJoining";
-import { PluginConnect, type MoodleWay } from "./PluginConnect";
+import { PluginConnect, PluginReconnect, type MoodleWay } from "./PluginConnect";
 import { PluginIcon, PluginStatus } from "./plugin-style";
 
 /** One plugin: what it does, its connections, and connecting, syncing or disconnecting it in place. */
@@ -35,6 +35,8 @@ export function PluginDetail({ id, headingId }: { id: PluginId; headingId: strin
   const gradescope = useGradescopeReady();
   const { setOff } = useWebworkSwitch();
   const [way, setWay] = useState<MoodleWay | null>(null);
+  // Reconnect was clicked, rather than Add: with the extension it starts by itself.
+  const [again, setAgain] = useState(false);
   // The feeds list catches up a moment after connecting: don't show the form again until it does.
   const [justConnected, setJustConnected] = useState(false);
   const [tracking, setTracking] = useState<MoodleStatusFinish | null>(null);
@@ -49,8 +51,9 @@ export function PluginDetail({ id, headingId }: { id: PluginId; headingId: strin
   const connecting = !paused && !loading && !query.isError && (way !== null || (state === "available" && !justConnected));
   const canSync = id === "webwork" ? webwork.ready && feeds.length > 0 : id === "gradescope" ? gradescope.ready : feeds.some((f) => !needsReconnect(f.status));
 
-  const open = (next: MoodleWay) => {
+  const open = (next: MoodleWay, reconnecting = false) => {
     setTracking(null);
+    setAgain(reconnecting);
     setWay(next);
   };
 
@@ -103,12 +106,13 @@ export function PluginDetail({ id, headingId }: { id: PluginId; headingId: strin
   const reconnect = (f: Feed) => (
     <button
       type="button"
-      onClick={() => open(f.kind === "moodle_ws" ? "moodle_ws" : "moodle")}
-      className={`h-9 rounded-pill px-4 text-meta font-semibold ${f.status === "ok" ? "bg-paper" : "bg-ink text-bg"}`}
+      onClick={() => open(f.kind === "moodle_ws" ? "moodle_ws" : "moodle", true)}
+      className={`h-9 rounded-pill px-4 text-meta font-semibold ${needsReconnect(f.status) ? "bg-ink text-bg" : "bg-paper"}`}
     >
       {ts("reconnect")}
     </button>
   );
+  const Connect = again && way !== null ? PluginReconnect : PluginConnect;
   const moodleNote = feeds.some((f) => f.kind === "moodle_ws") ? `${t("moodle.keyNote")} ${t("moodle.webworkNote")}` : undefined;
 
   return (
@@ -134,7 +138,7 @@ export function PluginDetail({ id, headingId }: { id: PluginId; headingId: strin
         {feeds.length > 0 && (
           <div className="mt-5 flex flex-wrap items-start gap-2">
             {canSync && (
-              <Button variant="secondary" className="h-9! px-4! text-meta!" onClick={() => void sync()} disabled={busy !== null}>
+              <Button variant={state === "waiting" || state === "attention" ? "primary" : "secondary"} className="h-9! px-4! text-meta!" onClick={() => void sync()} disabled={busy !== null}>
                 <RefreshCw className={`size-4 ${busy === "sync" ? "animate-spin" : ""}`} aria-hidden />
                 {ts("syncNow")}
               </Button>
@@ -160,7 +164,7 @@ export function PluginDetail({ id, headingId }: { id: PluginId; headingId: strin
 
       {connecting && (
         <Card title={state === "available" ? t("connectTitle", { name }) : ts("reconnect")}>
-          <PluginConnect
+          <Connect
             key={way ?? "first"}
             id={id}
             way={way ?? "choose"}

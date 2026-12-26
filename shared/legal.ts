@@ -8,6 +8,6 @@ export const OPERATORS = { he: "גלעד וינברגר וטל מופי", en: "G
 export const CONTACT_EMAIL: string | null = "butterknife.official.website@gmail.com";
 
 /** Change it whenever a legal text changes. */
-export const LEGAL_UPDATED = "2026-12-24";
+export const LEGAL_UPDATED = "2026-12-26";
 
 export const REPO_URL = "https://github.com/Gilad-Weinberger/butterknife";

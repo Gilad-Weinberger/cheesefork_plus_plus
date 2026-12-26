@@ -23,9 +23,12 @@ export function PluginIcon({ id, large = false }: { id: SettingsPluginId; large?
   );
 }
 
-function Pill({ good, label }: { good: boolean; label: string }) {
+const TONES = { good: "bg-(--status-final-bg) text-(--status-final-ink)", calm: "bg-sky text-sky-ink", bad: "bg-overdue-tint text-overdue-ink" };
+const toneOf = (state: string): keyof typeof TONES => (state === "ok" ? "good" : state === "waiting" ? "calm" : "bad");
+
+function Pill({ tone, label }: { tone: keyof typeof TONES; label: string }) {
   return (
-    <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-pill px-2 py-0.5 text-meta font-semibold whitespace-nowrap ${good ? "bg-(--status-final-bg) text-(--status-final-ink)" : "bg-overdue-tint text-overdue-ink"}`}>
+    <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-pill px-2 py-0.5 text-meta font-semibold whitespace-nowrap ${TONES[tone]}`}>
       <span aria-hidden className="size-1.5 rounded-pill bg-current" />
       {label}
     </span>
@@ -34,10 +37,10 @@ function Pill({ good, label }: { good: boolean; label: string }) {
 
 export function PluginStatus({ state }: { state: Exclude<PluginState, "available"> }) {
   const t = useTranslations("plugins.state");
-  return <Pill good={state === "ok"} label={t(state)} />;
+  return <Pill tone={toneOf(state)} label={t(state)} />;
 }
 
-export function FeedStatus({ status }: { status: Feed["status"] }) {
+export function FeedStatus({ status }: { status: Feed["status"] | "waiting" }) {
   const t = useTranslations("settings.feedStatus");
-  return <Pill good={status === "ok"} label={t(status)} />;
+  return <Pill tone={toneOf(status)} label={t(status)} />;
 }

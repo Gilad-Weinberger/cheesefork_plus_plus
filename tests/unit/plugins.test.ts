@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PatchMeBody } from "@/shared/contracts/me";
 import { FACULTIES, readFaculties, toggleFaculty } from "@/shared/domain/faculty";
-import { availablePlugins, connectedPlugins, defaultTools, fixHref, parsePluginTab, parseSettingsHash, pluginFeeds, pluginOfFeed, pluginState, selectedTools, toggleTool, visiblePlugins } from "@/shared/domain/plugins";
+import { availablePlugins, connectedPlugins, defaultTools, feedProblem, fixHref, parsePluginTab, parseSettingsHash, pluginFeeds, pluginOfFeed, pluginState, selectedTools, toggleTool, visiblePlugins } from "@/shared/domain/plugins";
 import { GRADESCOPE_ENABLED } from "@/shared/gradescope-switch";
 
 const S = "202601";
@@ -23,6 +23,34 @@ describe("pluginState", () => {
     expect(pluginFeeds("moodle", feeds, S).map((f) => f.kind)).toEqual(["moodle", "moodle_ws"]);
     expect(pluginOfFeed(feed("ics"), S)).toBeNull();
     expect(pluginOfFeed(feed("moodle", "ok", null), S)).toBeNull();
+  });
+});
+
+describe("feedProblem", () => {
+  const NOW = Date.parse("2026-12-26T12:00:00Z");
+  const ago = (hours: number) => new Date(NOW - hours * 3600_000).toISOString();
+  const down = (lastOkAt: string | null, lastErrorClass = "network", createdAt = ago(500)) => ({ ...feed("moodle", "degraded"), lastOkAt, lastErrorClass, createdAt });
+
+  it("only asks to reconnect when the site refused the link or key", () => {
+    expect(feedProblem(feed("moodle", "broken"), NOW)).toBe("reconnect");
+    expect(feedProblem({ ...feed("grpp", "expired"), lastErrorClass: "network", lastOkAt: ago(1) }, NOW)).toBe("reconnect");
+    expect(feedProblem(feed("moodle"), NOW)).toBeNull();
+  });
+  it("waits for a site it can't reach, for a day", () => {
+    expect(feedProblem(down(ago(1)), NOW)).toBe("waiting");
+    expect(feedProblem(down(ago(23.9)), NOW)).toBe("waiting");
+    expect(feedProblem(down(ago(24)), NOW)).toBe("trouble");
+    expect(feedProblem(down(ago(1), "parse"), NOW)).toBe("trouble");
+  });
+  it("counts from connecting when nothing was synced yet", () => {
+    expect(feedProblem(down(null, "network", ago(1)), NOW)).toBe("waiting");
+    expect(feedProblem(down(null), NOW)).toBe("trouble");
+  });
+  it("never hides a worse problem of the same plugin", () => {
+    const ws = (status: "ok" | "degraded" | "broken", lastErrorClass: string | null = null) => ({ ...feed("moodle_ws", status), lastErrorClass, lastOkAt: ago(1) });
+    expect(pluginState("moodle", [down(ago(1)), ws("ok")], S, NOW)).toBe("waiting");
+    expect(pluginState("moodle", [down(ago(1)), ws("degraded", "parse")], S, NOW)).toBe("attention");
+    expect(pluginState("moodle", [down(ago(1)), ws("broken", "auth")], S, NOW)).toBe("broken");
   });
 });
 
