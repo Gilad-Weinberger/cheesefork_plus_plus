@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { avoidCollision } from "@/shared/domain/course-color";
 import { adminDb } from "../db/admin";
 import type { Database, Json } from "../db/database.types";
@@ -24,6 +24,11 @@ type FeedRow = Database["public"]["Tables"]["feeds"]["Row"];
 const SLOW_INTERVAL_MIN = 6 * 60;
 const MAX_PER_HOST = 4;
 const AUTH_FAILURES_TO_BREAK = 3;
+/** Technion sites sometimes can't be reached for hours from one server and work from the next: keep trying. */
+const NETWORK_BACKOFF_CAP_MIN = 15;
+
+/** Which running server made a sync: shows in the logs whether only some of them can reach a site. */
+const SERVER = { instance: randomUUID().slice(0, 8), region: process.env.VERCEL_REGION ?? "local" };
 
 export interface FeedOutcome {
   feedId: string;
@@ -37,9 +42,9 @@ export function jitter(minutes: number, rand = Math.random()): number {
   return Math.round(minutes * (0.8 + 0.4 * rand));
 }
 
-/** Network/upstream backoff: 2, 4, 8 … capped at 120 minutes. */
-export function backoffMinutes(consecutiveFailures: number): number {
-  return Math.min(120, 2 ** Math.max(1, consecutiveFailures));
+/** Backoff: 2, 4, 8 … capped at 120 minutes, or 15 when the site couldn't be reached. */
+export function backoffMinutes(consecutiveFailures: number, errorClass?: FetchErrorClass): number {
+  return Math.min(errorClass === "network" ? NETWORK_BACKOFF_CAP_MIN : 120, 2 ** Math.max(1, consecutiveFailures));
 }
 
 const inMinutes = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
@@ -193,7 +198,7 @@ async function markFailure(feed: FeedRow, errorClass: FetchErrorClass, opts: { s
   const failures = feed.consecutive_failures + 1;
   const authFailures = errorClass === "auth" ? feed.consecutive_auth_failures + 1 : 0;
   let status: FeedRow["status"] = feed.status;
-  let next = backoffMinutes(failures);
+  let next = backoffMinutes(failures, errorClass);
   if (errorClass === "auth") {
     status = authFailures >= AUTH_FAILURES_TO_BREAK ? "broken" : "degraded";
     next = 30;
@@ -242,7 +247,7 @@ async function markOk(feed: FeedRow, patch: Partial<FeedRow>, intervalMin: numbe
 /** Polls one feed end to end. Never throws: failures are recorded on the feed. */
 export async function processFeed(feed: FeedRow, opts: { force?: boolean } = {}): Promise<FeedOutcome> {
   const db = adminDb();
-  const log = logger.child({ feed: feed.id.slice(0, 8), kind: feed.kind });
+  const log = logger.child({ feed: feed.id.slice(0, 8), kind: feed.kind, ...SERVER });
   if (feed.kind === "moodle_ws") return processStatusFeed(feed, log, opts.force === true || !feed.last_ok_at ? "all" : "stale");
   if (feed.kind === "extension" || feed.kind === "gradescope") {
     // Filled by the companion extension (server/ingest/webwork.ts, gradescope.ts); there is nothing to fetch.
@@ -296,7 +301,7 @@ export async function processFeed(feed: FeedRow, opts: { force?: boolean } = {})
       return { feedId: feed.id, result: "failed", errorClass: "auth" };
     }
     const errorClass: FetchErrorClass = e instanceof FeedFetchError ? e.errorClass : e instanceof IcsParseError ? "parse" : "upstream";
-    log.warn("ingest.feed_failed", { errorClass, message: e instanceof Error ? e.message : String(e) });
+    log.warn("ingest.feed_failed", { errorClass, reason: e instanceof Error ? e.message : String(e) });
     await markFailure(feed, errorClass).catch(() => undefined);
     return { feedId: feed.id, result: "failed", errorClass };
   }
@@ -359,7 +364,7 @@ async function processStatusFeed(feed: FeedRow, log: ReturnType<typeof logger.ch
       return { feedId: feed.id, result: "skipped" };
     }
     const errorClass: FetchErrorClass = e instanceof FeedFetchError ? e.errorClass : "upstream";
-    log.warn("ingest.status_failed", { errorClass, message: e instanceof Error ? e.message : String(e) });
+    log.warn("ingest.status_failed", { errorClass, reason: e instanceof Error ? e.message : String(e) });
     await markFailure(feed, errorClass).catch(() => undefined);
     return { feedId: feed.id, result: "failed", errorClass };
   }

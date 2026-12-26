@@ -72,9 +72,11 @@ function call<T>(id: string, message: unknown, timeoutMs = CALL_TIMEOUT_MS): Pro
 
 /** The installed extension's version, or null when it isn't installed (or can't be reached). */
 export async function detectExtension(): Promise<string | null> {
+  const ping = (id: string) => call<{ version: string }>(id, { type: "ping" }, PING_TIMEOUT_MS);
   const answers = await Promise.all(
     EXTENSION_IDS.map((id) =>
-      call<{ version: string }>(id, { type: "ping" }, PING_TIMEOUT_MS).then(
+      // No answer in time isn't "not installed": Chrome may still be waking the extension up. Ask again.
+      ping(id).catch((e: unknown) => (e instanceof ExtensionError && e.code === "timeout" ? ping(id) : Promise.reject(e))).then(
         (r) => (typeof r.version === "string" ? { id, version: r.version } : null),
         () => null,
       ),

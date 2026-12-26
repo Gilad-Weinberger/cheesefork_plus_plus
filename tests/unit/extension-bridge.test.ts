@@ -66,6 +66,28 @@ describe("detectExtension", () => {
   });
 });
 
+describe("an extension that is slow to wake up", () => {
+  /** Never answers the first `silent` pings. */
+  const sleepy = (silent: number) => {
+    let pings = 0;
+    (globalThis as { chrome?: unknown }).chrome = { runtime: { sendMessage: (_id: string, _m: Msg, cb: (r: unknown) => void) => void (++pings > silent && cb({ ok: true, version: "1" })) } };
+    return () => pings;
+  };
+  it("is asked once more, and no more than that", async () => {
+    vi.useFakeTimers();
+    const b = await load();
+    sleepy(1);
+    const found = b.detectExtension();
+    await vi.advanceTimersByTimeAsync(1600);
+    await expect(found).resolves.toBe("1");
+    const pings = sleepy(9);
+    const missing = b.detectExtension();
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(missing).resolves.toBeNull();
+    expect(pings()).toBe(2);
+  });
+});
+
 describe("captureMoodleToken", () => {
   it("starts an attempt on the installed extension and polls until the link arrives", async () => {
     const b = await load(STORE);

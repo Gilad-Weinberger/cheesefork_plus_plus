@@ -197,6 +197,7 @@
         "cancel": "Cancel",
         "manual": "Connect by hand instead",
         "privacy": "We keep only an encrypted access key, used to read your assignments and to submit homework when you ask. Your password never reaches us, and the extension keeps nothing.",
+        "privacyCalendar": "We use this sign-in once, to get a new calendar link. We don't keep an access key, and your password never reaches us.",
         "errors": {
           "notInstalled": "We can't reach the extension. Check that it's installed and turned on, then try again.",
           "extension": "Something went wrong in the extension. Try again.",
@@ -695,6 +696,7 @@
     },
     "feedStatus": {
       "ok": "Working",
+      "waiting": "Waiting for the site",
       "degraded": "Having trouble",
       "broken": "Stopped",
       "expired": "Expired",
@@ -709,6 +711,7 @@
       "other": "unknown error"
     },
     "lastSync": "Last synced {when}",
+    "waitingNote": "We can't reach this site right now. Your connection is saved and we keep trying, so there's no need to reconnect.",
     "neverSynced": "Not synced yet",
     "reconnect": "Reconnect",
     "syncNow": "Sync now",
@@ -759,6 +762,7 @@
     "turnOff": "Turn off",
     "state": {
       "ok": "Working",
+      "waiting": "Waiting for the site",
       "attention": "Having trouble",
       "broken": "Needs reconnecting"
     },

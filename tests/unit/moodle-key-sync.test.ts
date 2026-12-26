@@ -23,6 +23,7 @@ const s = vi.hoisted(() => ({
   onRead: null as null | (() => void),
   replaceFails: false,
   moodle: vi.fn(),
+  createFeed: vi.fn(),
 }));
 
 vi.mock("@/server/env", () => ({ env: () => s.env, isDev: () => false, appOrigin: () => "http://localhost:3000" }));
@@ -30,7 +31,7 @@ vi.mock("@/server/observability/analytics", () => ({ trackSystem: vi.fn(), track
 vi.mock("@/server/services/config.service", () => ({ getConfig: async (_k: string, fallback: unknown) => fallback }));
 vi.mock("@/server/services/semester-scope", () => ({ resolveSemester: async () => "202601" }));
 vi.mock("@/server/ingest/assignment-files", () => ({ moodleFeed: vi.fn(), syncFiles: async () => 0 }));
-vi.mock("@/server/ingest/feeds", () => ({ createFeed: vi.fn(), toFeed: (f: unknown) => f }));
+vi.mock("@/server/ingest/feeds", () => ({ createFeed: s.createFeed, toFeed: (f: unknown) => f }));
 vi.mock("@/server/ingest/fetcher", async (original) => ({ ...(await original<object>()), postMoodleWs: s.moodle }));
 vi.mock("@/server/db/admin", () => {
   // What replace_feed_secret does in the database (migration 20261215220321).
@@ -104,10 +105,12 @@ beforeEach(() => {
   s.onRead = null;
   s.replaceFails = false;
   s.moodle.mockReset();
+  s.createFeed.mockReset();
   // Every Moodle function: a signed-in student with no courses.
   s.moodle.mockImplementation(async (_root: URL, fields: Array<[string, string]>) => {
     const fn = fields.find(([k]) => k === "wsfunction")![1];
     if (fn === "core_webservice_get_site_info") return { userid: 7, functions: [] };
+    if (fn === "core_calendar_get_calendar_export_token") return { token: "export-token" };
     return fn === "core_enrol_get_users_courses" ? [] : { events: [] };
   });
 });
@@ -217,7 +220,35 @@ describe("connecting", () => {
   const session = { userId: NOA, db: { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { moodle_host: "moodle26.technion.ac.il" } }) }) }) }) } } as unknown as Session;
   const signature = createHash("md5").update(ROOT + PASSPORT).digest("hex");
   const pasted = `moodlemobile://token=${Buffer.from(`${signature}:::${TOKEN}:::private`).toString("base64")}`;
-  const cookie = () => `${svc.ATTEMPT_COOKIE}=${svc.sealAttempt({ u: NOA, p: PASSPORT, w: ROOT, s: "202601", e: Math.floor(Date.now() / 1000) + 600 })}`;
+  const cookie = (over: { c?: true } = {}) => `${svc.ATTEMPT_COOKIE}=${svc.sealAttempt({ u: NOA, p: PASSPORT, w: ROOT, s: "202601", e: Math.floor(Date.now() / 1000) + 600, ...over })}`;
+
+  describe("the calendar only", () => {
+    it("makes a new calendar link and never saves the key", async () => {
+      delete s.env.MOODLE_KEY_SECRET; // nothing to lock
+      s.createFeed.mockResolvedValue({ feed: { kind: "moodle" }, firstSync: { result: "ok", items: 6 } });
+      const done = await svc.finishMoodleStatus(session, pasted, cookie({ c: true }), () => undefined);
+      expect(done).toEqual({ feed: { kind: "moodle" }, calendarCreated: true, assignments: 6, submitted: 0 });
+      expect(s.createFeed).toHaveBeenCalledTimes(1);
+      const [user, input] = s.createFeed.mock.calls[0]!;
+      expect([user, input.kind, input.semester]).toEqual([NOA, "moodle", "202601"]);
+      expect(input.url).toContain("authtoken=export-token");
+      expect(input.url).not.toContain(TOKEN);
+      expect(s.saved).toEqual([]);
+      expect(s.feed).toMatchObject(HEALTH); // submitted tracking wasn't touched
+    });
+    it("saves nothing when Moodle gives no link", async () => {
+      s.moodle.mockImplementation(async (_r: URL, fields: Array<[string, string]>) => (fields.some(([, v]) => v === "core_webservice_get_site_info") ? { userid: 7 } : {}));
+      await expect(svc.finishMoodleStatus(session, pasted, cookie({ c: true }), () => undefined)).rejects.toMatchObject({ code: "feed_unreachable" });
+      expect(s.createFeed).not.toHaveBeenCalled();
+      expect(s.saved).toEqual([]);
+    });
+    it("is part of the signed attempt, so finish can't be told otherwise", async () => {
+      const set: string[] = [];
+      await svc.startMoodleStatus(session, undefined, (c) => set.push(c), true);
+      const value = /=([^;]+)/.exec(set[0]!)![1]!;
+      expect(svc.openAttempt(decodeURIComponent(value), NOA)?.c).toBe(true);
+    });
+  });
 
   for (const again of [false, true]) {
     it(`saves only the locked key ${again ? "when connecting again" : "the first time"}`, async () => {

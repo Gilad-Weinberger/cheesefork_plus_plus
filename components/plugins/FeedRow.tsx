@@ -3,6 +3,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 import { formatDateTime } from "@/lib/format";
 import type { Feed } from "@/shared/contracts/feeds";
+import { feedProblem } from "@/shared/domain/plugins";
 import { FeedStatus } from "./plugin-style";
 
 const ERROR_CLASSES: string[] = ["auth", "network", "upstream", "parse", "host_drift"];
@@ -11,11 +12,12 @@ const ERROR_CLASSES: string[] = ["auth", "network", "upstream", "parse", "host_d
 export function FeedRow({ feed, title, actions }: { feed: Feed; title: string; actions?: ReactNode }) {
   const t = useTranslations("settings");
   const locale = useLocale();
+  const waiting = feedProblem(feed) === "waiting";
   return (
     <li className="py-4 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold">{title}</span>
-        <FeedStatus status={feed.status} />
+        <FeedStatus status={waiting ? "waiting" : feed.status} />
       </div>
       <p className="mt-1 text-meta break-all text-muted">
         <bdi dir="ltr">{feed.mask}</bdi>
@@ -24,6 +26,7 @@ export function FeedRow({ feed, title, actions }: { feed: Feed; title: string; a
         {feed.lastOkAt ? t("lastSync", { when: formatDateTime(feed.lastOkAt, locale) }) : t("neverSynced")}
         {feed.lastErrorClass && ` · ${t(`errorClass.${ERROR_CLASSES.includes(feed.lastErrorClass) ? feed.lastErrorClass : "other"}`)}`}
       </p>
+      {waiting && <p className="mt-2 rounded-tile bg-sky p-3 text-meta text-sky-ink">{t("waitingNote")}</p>}
       {actions && <div className="mt-2 flex flex-wrap items-center gap-2">{actions}</div>}
     </li>
   );

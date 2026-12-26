@@ -12,7 +12,7 @@ import { FILTERS, filterCounts, groupOpen, ignoredItems, isOpen, matches, recent
 import { useActiveSemester, useFeeds, useItems, useMe } from "@/lib/api-client/queries";
 import { useRefresh } from "@/lib/stores/refresh";
 import { useUi, type SidebarFilter } from "@/lib/stores/ui";
-import { connectedPlugins, fixHref, selectedTools } from "@/shared/domain/plugins";
+import { connectedPlugins, feedProblem, fixHref, selectedTools } from "@/shared/domain/plugins";
 import type { Item } from "@/shared/contracts/planning";
 
 const DONE_PREVIEW = 5;
@@ -319,7 +319,8 @@ function FeedHealthBanner() {
   const t = useTranslations("sidebar");
   const semester = useActiveSemester();
   const feeds = useFeeds();
-  const bad = (feeds.data ?? []).filter((f) => f.status === "broken" || f.status === "expired" || f.status === "degraded");
+  // A site our server can't reach right now needs nothing from the student: no alarm for that.
+  const bad = (feeds.data ?? []).filter((f) => f.status !== "disabled" && ["reconnect", "trouble"].includes(feedProblem(f) ?? ""));
   if (bad.length === 0) return null;
   const broken = bad.some((f) => f.status !== "degraded");
   return (

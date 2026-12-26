@@ -10,11 +10,13 @@ import { DEV_FIXTURE_ORIGIN, hostAllowed, isMoodleHost, type FeedKind } from "./
  * - private, loopback, link-local and other special ranges are refused at
  *   connect time, after DNS resolution, so DNS rebinding can't slip through
  * - redirects are followed by hand (max 3) and re-checked against the allow-list
- * - 10 s timeout, 2 MB body cap, conditional requests (ETag / Last-Modified)
+ * - 10 s timeout (4 s to connect, tried twice), 2 MB body cap, conditional requests (ETag / Last-Modified)
  * - an HTML body (a login page) counts as an auth failure
  */
 
 export const FETCH_TIMEOUT_MS = 10_000;
+/** Short, so a second try still fits in FETCH_TIMEOUT_MS: an address that answers at all opens in well under a second. */
+const CONNECT_TIMEOUT_MS = 4_000;
 export const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
 const USER_AGENT = "Butterknife/1.0 (+student planner; contact via app)";
@@ -94,7 +96,7 @@ function guardedLookup(hostname: string, options: object, callback: LookupCb): v
 }
 
 const safeAgent = new Agent({
-  connect: { lookup: guardedLookup as never, timeout: FETCH_TIMEOUT_MS },
+  connect: { lookup: guardedLookup as never, timeout: CONNECT_TIMEOUT_MS },
   headersTimeout: FETCH_TIMEOUT_MS,
   bodyTimeout: FETCH_TIMEOUT_MS,
 });
@@ -103,10 +105,41 @@ const devAgent = new Agent({ headersTimeout: FETCH_TIMEOUT_MS, bodyTimeout: FETC
 /** Moodle can take a while to take or send a file. */
 const SLOW_TIMEOUT_MS = 45_000;
 const slowAgent = new Agent({
-  connect: { lookup: guardedLookup as never, timeout: FETCH_TIMEOUT_MS },
+  connect: { lookup: guardedLookup as never, timeout: CONNECT_TIMEOUT_MS },
   headersTimeout: SLOW_TIMEOUT_MS,
   bodyTimeout: SLOW_TIMEOUT_MS,
 });
+
+/** System errors that, while connecting, mean the other side was never reached. */
+const UNREACHABLE = new Set(["ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "ETIMEDOUT"]);
+
+/** The connection never opened, so nothing was sent. Anything unclear (a reset, our own timeout) is not that. */
+export function neverConnected(e: unknown): boolean {
+  const cause = (e instanceof Error ? (e.cause ?? e) : null) as { code?: unknown; syscall?: unknown } | null;
+  if (typeof cause?.code !== "string") return false;
+  return cause.code === "UND_ERR_CONNECT_TIMEOUT" || (cause.syscall === "connect" && UNREACHABLE.has(cause.code));
+}
+
+/**
+ * One request, tried once more on a new connection when the first never opened. Never after something
+ * may have been sent: this also uploads and submits homework.
+ */
+async function send(url: URL, init: NonNullable<Parameters<typeof undiciFetch>[1]> & { signal: AbortSignal }) {
+  let failed: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await undiciFetch(url, init);
+    } catch (e) {
+      const msg = e instanceof Error ? (e.cause instanceof Error ? e.cause.message : e.message) : String(e);
+      if (/EBLOCKED|blocked address/.test(msg)) throw new FeedFetchError("auth", "address not allowed");
+      // Out of time during the second try: what went wrong is still that it couldn't connect.
+      if (!init.signal.aborted || !failed) failed = e;
+      if (init.signal.aborted || !neverConnected(e)) break;
+    }
+  }
+  if (neverConnected(failed)) throw new FeedFetchError("network", "could not connect");
+  throw new FeedFetchError("network", init.signal.aborted ? "timeout waiting for the answer" : "network error");
+}
 
 export interface FetchOptions {
   kind: FeedKind;
@@ -169,14 +202,7 @@ export async function fetchFeed(start: URL, opts: FetchOptions): Promise<FetchRe
       if (hop === 0 && opts.lastModified) headers["if-modified-since"] = opts.lastModified;
       const dispatcher = opts.allowDevFixtures && url.origin === DEV_FIXTURE_ORIGIN ? devAgent : safeAgent;
 
-      let res;
-      try {
-        res = await undiciFetch(url, { headers, redirect: "manual", signal: controller.signal, dispatcher });
-      } catch (e) {
-        const msg = e instanceof Error ? (e.cause instanceof Error ? e.cause.message : e.message) : String(e);
-        if (/EBLOCKED|blocked address/.test(msg)) throw new FeedFetchError("auth", "address not allowed");
-        throw new FeedFetchError("network", controller.signal.aborted ? "timeout" : "network error");
-      }
+      const res = await send(url, { headers, redirect: "manual", signal: controller.signal, dispatcher });
 
       if (res.status >= 300 && res.status < 400 && res.status !== 304) {
         const loc = res.headers.get("location");
@@ -248,14 +274,7 @@ async function moodlePost<T>(url: URL, body: string | FormData, opts: MoodleRequ
     const dispatcher = opts.allowDevFixtures && url.origin === DEV_FIXTURE_ORIGIN ? devAgent : opts.timeoutMs ? slowAgent : safeAgent;
     const headers: Record<string, string> = { "user-agent": USER_AGENT };
     if (typeof body === "string") headers["content-type"] = "application/x-www-form-urlencoded";
-    let res;
-    try {
-      res = await undiciFetch(url, { method: "POST", headers, body, redirect: "manual", signal: controller.signal, dispatcher });
-    } catch (e) {
-      const msg = e instanceof Error ? (e.cause instanceof Error ? e.cause.message : e.message) : String(e);
-      if (/EBLOCKED|blocked address/.test(msg)) throw new FeedFetchError("auth", "address not allowed");
-      throw new FeedFetchError("network", controller.signal.aborted ? "timeout" : "network error");
-    }
+    const res = await send(url, { method: "POST", headers, body, redirect: "manual", signal: controller.signal, dispatcher });
     if (!res.ok) await res.body?.cancel();
     if (res.status >= 300 && res.status < 400) throw new FeedFetchError("host_drift", "web service redirected", res.status);
     if (res.status === 401 || res.status === 403) throw new FeedFetchError("auth", "access denied", res.status);

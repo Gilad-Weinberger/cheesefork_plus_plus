@@ -239,8 +239,11 @@ describe("feed URLs and SSRF guard", () => {
 
 describe("scheduling", () => {
   it("backs off exponentially up to two hours and jitters ±20%", () => {
-    expect([1, 2, 3, 6, 7, 10].map(backoffMinutes)).toEqual([2, 4, 8, 64, 120, 120]);
+    expect([1, 2, 3, 6, 7, 10].map((n) => backoffMinutes(n, "upstream"))).toEqual([2, 4, 8, 64, 120, 120]);
     expect(jitter(60, 0)).toBe(48);
     expect(jitter(60, 1)).toBe(72);
+  });
+  it("keeps trying every 15 minutes a site it couldn't reach", () => {
+    expect([1, 2, 3, 4, 10].map((n) => backoffMinutes(n, "network"))).toEqual([2, 4, 8, 15, 15]);
   });
 });

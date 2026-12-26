@@ -22,6 +22,9 @@ interface FeedLike {
   kind: FeedKind;
   semester: string | null;
   status: FeedStatus;
+  lastErrorClass?: string | null;
+  lastOkAt?: string | null;
+  createdAt?: string;
 }
 
 export const PLUGIN_FEED_KINDS: Record<PluginId, readonly FeedKind[]> = {
@@ -73,11 +76,28 @@ export function toggleTool(tools: readonly PluginId[], id: PluginId): PluginId[]
   return PLUGIN_IDS.filter((p) => next.has(p));
 }
 
-export type PluginState = "available" | "ok" | "attention" | "broken";
+export type PluginState = "available" | "ok" | "waiting" | "attention" | "broken";
 
 /** The feed stopped and only a new link or sign-in brings it back. */
 export function needsReconnect(status: FeedStatus): boolean {
   return status === "broken" || status === "expired";
+}
+
+/** Not reaching a site for this long is worth telling the student about. */
+const UNREACHABLE_ALARM_MS = 24 * 3600_000;
+
+/**
+ * What is wrong with a feed, if anything:
+ * - reconnect: the site refused the link or key
+ * - waiting: our server can't reach the site right now. The connection is fine, and reconnecting wouldn't help
+ * - trouble: anything else, also a site we couldn't reach for a day
+ */
+export function feedProblem(feed: Omit<FeedLike, "kind" | "semester">, now = Date.now()): "reconnect" | "waiting" | "trouble" | null {
+  if (feed.status === "ok") return null;
+  if (needsReconnect(feed.status)) return "reconnect";
+  const since = feed.lastOkAt ?? feed.createdAt;
+  const recent = since !== undefined && now - Date.parse(since) < UNREACHABLE_ALARM_MS;
+  return feed.status === "degraded" && feed.lastErrorClass === "network" && recent ? "waiting" : "trouble";
 }
 
 export function pluginFeeds<F extends FeedLike>(id: PluginId, feeds: readonly F[], semester: string | null): F[] {
@@ -85,11 +105,13 @@ export function pluginFeeds<F extends FeedLike>(id: PluginId, feeds: readonly F[
 }
 
 /** The plugin's state this semester: its worst feed wins; no feeds means it can be connected. */
-export function pluginState(id: PluginId, feeds: readonly FeedLike[], semester: string | null): PluginState {
+export function pluginState(id: PluginId, feeds: readonly FeedLike[], semester: string | null, now = Date.now()): PluginState {
   const own = pluginFeeds(id, feeds, semester);
   if (own.length === 0) return "available";
-  if (own.some((f) => needsReconnect(f.status))) return "broken";
-  return own.every((f) => f.status === "ok") ? "ok" : "attention";
+  const problems = own.map((f) => feedProblem(f, now));
+  if (problems.includes("reconnect")) return "broken";
+  if (problems.includes("trouble")) return "attention";
+  return problems.includes("waiting") ? "waiting" : "ok";
 }
 
 /** The plugins connected this semester, also those that need fixing. Claude (MCP) has no feed, so it never counts. */
